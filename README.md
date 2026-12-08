@@ -496,3 +496,7 @@ Para explorar a API de forma natural:
 Projeto funcional com autenticação JWT, persistência relacional via EF Core e documentação de API via Swagger/OpenAPI.
 
 ### Projeto ainda em desenvolvimento, mas com funcionalidades principais implementadas e testadas.
+
+## Reajuste anual automático do aluguel
+
+O job \ReajusteAluguelJob\ (desabilitado por padrão; \ReajusteAluguel:Habilitado\) roda diariamente a partir de \HoraExecucao\. Para cada contrato ativo com \DataInicioVigencia\, quando o aniversário do contrato está a até \DiasAntecedencia\ dias (ou passou há até \DiasTolerancia\ dias), calcula o acumulado de 12 meses do IPCA (SGS 433) e do IGP-M (SGS 189) do Banco Central, aplica o maior nas cobranças ativas, não pagas, com vencimento entre o aniversário e +1 ano, atualiza o Asaas e o \ValorContrato\. Se os 12 meses ainda não foram publicados, tenta novamente no dia seguinte. Cada reajuste é registrado em \ReajustesAluguel\ (único por contrato/data-base), evitando reaplicação. Aplique a migration \AddReajusteAluguel\.

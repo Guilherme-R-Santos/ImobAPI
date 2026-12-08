@@ -264,6 +264,11 @@ builder.Services.AddHttpClient("AsaasRepasse", client =>
 builder.Services.AddScoped<RepasseService>();
 builder.Services.AddHostedService<RepasseWorker>();
 
+builder.Services.Configure<ImobAPI.Integrations.Reajuste.ReajusteOptions>(builder.Configuration.GetSection("ReajusteAluguel"));
+builder.Services.AddHttpClient<ImobAPI.Integrations.Reajuste.BancoCentralIndicesService>(client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddScoped<ImobAPI.Integrations.Reajuste.ReajusteAluguelRunner>();
+builder.Services.AddHostedService<ImobAPI.Integrations.Reajuste.ReajusteAluguelJob>();
+
 builder.Services.AddHostedService<AsaasWebhookProcessor>();
 builder.Services.Configure<EmailCobrancaOptions>(builder.Configuration.GetSection("EmailCobranca"));
 builder.Services.AddScoped<IEmailCobrancaSender, GmailCobrancaSender>();

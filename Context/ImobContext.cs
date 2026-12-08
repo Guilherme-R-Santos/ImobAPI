@@ -35,6 +35,7 @@ namespace ImobAPI.Context
         public DbSet<DocumentoAutentique> DocumentosAutentique { get; set; }
         public DbSet<SignatarioAutentique> SignatariosAutentique { get; set; }
         public DbSet<Repasse> Repasses { get; set; }
+        public DbSet<ReajusteAluguel> ReajustesAluguel { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -49,6 +50,14 @@ namespace ImobAPI.Context
             modelBuilder.Entity<Contrato>().OwnsOne(c => c.ContaRepasse2, c => c.Property(p => p.Valor).HasPrecision(18, 4));
             modelBuilder.Entity<Cobranca>().OwnsOne(c => c.ContaRepasse1, c => c.Property(p => p.Valor).HasPrecision(18, 4));
             modelBuilder.Entity<Cobranca>().OwnsOne(c => c.ContaRepasse2, c => c.Property(p => p.Valor).HasPrecision(18, 4));
+            modelBuilder.Entity<ReajusteAluguel>().HasIndex(r => new { r.ContratoId, r.DataBase }).IsUnique();
+            modelBuilder.Entity<ReajusteAluguel>().Property(r => r.PercentualIpca).HasPrecision(9, 4);
+            modelBuilder.Entity<ReajusteAluguel>().Property(r => r.PercentualIgpm).HasPrecision(9, 4);
+            modelBuilder.Entity<ReajusteAluguel>().Property(r => r.PercentualAplicado).HasPrecision(9, 4);
+            modelBuilder.Entity<ReajusteAluguel>().Property(r => r.ValorContratoAnterior).HasPrecision(18, 2);
+            modelBuilder.Entity<ReajusteAluguel>().Property(r => r.ValorContratoNovo).HasPrecision(18, 2);
+            modelBuilder.Entity<ReajusteAluguel>().Property(r => r.IndiceAplicado).HasMaxLength(10);
+            modelBuilder.Entity<ReajusteAluguel>().HasOne<Contrato>().WithMany().HasForeignKey(r => r.ContratoId).OnDelete(DeleteBehavior.Restrict);
             modelBuilder.Entity<Repasse>().Property(r => r.Valor).HasPrecision(18, 2);
             modelBuilder.Entity<Repasse>().HasIndex(r => new { r.CobrancaId, r.Destinatario }).IsUnique();
             modelBuilder.Entity<Repasse>().HasIndex(r => r.ReferenciaExterna).IsUnique();

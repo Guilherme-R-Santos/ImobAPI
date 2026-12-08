@@ -768,6 +768,61 @@ namespace ImobAPI.Migrations
                     b.ToTable("ObjetosContrato");
                 });
 
+            modelBuilder.Entity("ImobAPI.Entities.ReajusteAluguel", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CobrancasComErroAsaas")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CobrancasReajustadas")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ContratoId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("DataBase")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("DataExecucao")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("IndiceAplicado")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<decimal>("PercentualAplicado")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("decimal(9,4)");
+
+                    b.Property<decimal>("PercentualIgpm")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("decimal(9,4)");
+
+                    b.Property<decimal>("PercentualIpca")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("decimal(9,4)");
+
+                    b.Property<decimal>("ValorContratoAnterior")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("ValorContratoNovo")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContratoId", "DataBase")
+                        .IsUnique();
+
+                    b.ToTable("ReajustesAluguel");
+                });
+
             modelBuilder.Entity("ImobAPI.Entities.Repasse", b =>
                 {
                     b.Property<long>("Id")
@@ -1627,6 +1682,15 @@ namespace ImobAPI.Migrations
                         .HasForeignKey("CadastradorId");
 
                     b.Navigation("Cadastrador");
+                });
+
+            modelBuilder.Entity("ImobAPI.Entities.ReajusteAluguel", b =>
+                {
+                    b.HasOne("ImobAPI.Entities.Contrato", null)
+                        .WithMany()
+                        .HasForeignKey("ContratoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("ImobAPI.Entities.Repasse", b =>
