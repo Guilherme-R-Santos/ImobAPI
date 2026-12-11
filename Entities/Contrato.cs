@@ -1,8 +1,9 @@
-﻿namespace ImobAPI.Entities
+namespace ImobAPI.Entities
 {
     public class Contrato
     {
         public int Id { get; set; }
+        public string ChaveCriacao { get; set; }
         public string Nome { get; set; }
         public string IdDocumentoAutentique { get; set; }
         public bool EnvioAutentiqueEmAndamento { get; set; }

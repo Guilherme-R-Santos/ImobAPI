@@ -70,6 +70,11 @@ namespace ImobAPI.Integrations.Reajuste
             var percentual = usaIgpm ? igpm.Value : ipca.Value;
             var fator = 1m + percentual / 100m;
 
+            await using var transacao = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+            await _context.Database.ExecuteSqlInterpolatedAsync($"SELECT Id FROM Contratos WITH (UPDLOCK, HOLDLOCK) WHERE Id = {contratoId}", ct);
+            await _context.Database.ExecuteSqlInterpolatedAsync($"SELECT Id FROM Cobrancas WITH (UPDLOCK, HOLDLOCK) WHERE ContratoId = {contratoId}", ct);
+            if (await _context.ReajustesAluguel.AnyAsync(r => r.ContratoId == contratoId && r.DataBase == aniversario, ct)) return;
+            await _context.Entry(contrato).ReloadAsync(ct);
             var limite = aniversario.AddYears(1);
             var cobrancas = await _context.Cobrancas
                 .Include(c => c.TipoCobranca)
@@ -79,6 +84,11 @@ namespace ImobAPI.Integrations.Reajuste
                     && !StatusEncerrados.Contains(c.Status))
                 .ToListAsync(ct);
 
+            if (cobrancas.Any(c => c.EstadoCriacaoAsaas != 0))
+            {
+                _logger.LogWarning("Contrato {ContratoId}: reajuste adiado por cobrança com criação Asaas incerta ou legada.", contratoId);
+                return;
+            }
             var erros = 0;
             foreach (var cobranca in cobrancas)
             {
@@ -106,6 +116,7 @@ namespace ImobAPI.Integrations.Reajuste
                 DataExecucao = DateTime.Now
             });
             await _context.SaveChangesAsync(ct);
+            await transacao.CommitAsync(ct);
             _logger.LogInformation("Contrato {ContratoId} reajustado em {Percentual}% ({Indice}); {Qtd} cobranças, {Erros} com erro no Asaas.",
                 contratoId, percentual, usaIgpm ? "IGPM" : "IPCA", cobrancas.Count, erros);
         }
@@ -125,7 +136,7 @@ namespace ImobAPI.Integrations.Reajuste
                     Value = cobranca.Valor,
                     DueDate = cobranca.Vencimento?.ToString("yyyy-MM-dd"),
                     Description = cobranca.Nome,
-                    ExternalReference = cobranca.Contrato.Id.ToString()
+                    ExternalReference = cobranca.ReferenciaCobrancaAsaas
                 });
                 cobranca.Status = resposta.Status;
                 cobranca.LinkBoleto = resposta.BankSlipUrl ?? resposta.InvoiceUrl;

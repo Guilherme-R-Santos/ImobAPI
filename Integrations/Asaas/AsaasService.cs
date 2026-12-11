@@ -63,9 +63,33 @@ namespace ImobAPI.Integrations.Asaas
             }
         }
 
+        private sealed class ListaPagamentos
+        {
+            public List<AsaasPaymentResponse> Data { get; set; }
+            public bool? HasMore { get; set; }
+        }
+
+        public async Task<List<AsaasPaymentResponse>> BuscarCobrancasPorReferenciaAsync(string referencia)
+        {
+            var response = await _httpClient.GetAsync($"payments?externalReference={Uri.EscapeDataString(referencia)}&limit=2");
+            var lista = await ProcessResponseAsync<ListaPagamentos>(response);
+            if (lista.Data == null || lista.HasMore == null || lista.HasMore.Value)
+                throw new AsaasIntegrationException("Consulta de conciliação incompleta ou ambígua.");
+            return lista.Data;
+        }
+
         public async Task<AsaasPaymentResponse> CriarCobrancaAsync(AsaasPaymentRequest request)
         {
-            await DesativarNotificacoesClienteAsync(request.Customer);
+            try
+            {
+                await DesativarNotificacoesClienteAsync(request.Customer);
+            }
+            catch (Exception ex) when (ex is AsaasIntegrationException or IOException)
+            {
+                throw new AsaasIntegrationException($"Falha antes do envio da cobrança: {ex.Message}", envioComprovadamenteNaoRealizado: true);
+            }
+
+            // Mesmo uma resposta de erro após o POST não comprova que a cobrança não foi criada.
             var response = await _httpClient.PostAsJsonAsync("payments", request, SerializerOptions);
             return await ProcessResponseAsync<AsaasPaymentResponse>(response);
         }

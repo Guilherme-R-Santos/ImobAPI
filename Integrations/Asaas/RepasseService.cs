@@ -24,16 +24,7 @@ namespace ImobAPI.Integrations.Asaas
             _logger = logger;
         }
 
-        public bool Habilitado()
-        {
-            return _configuration.GetValue<bool>("Asaas:RepassesHabilitados") &&
-                Uri.TryCreate(_configuration["Asaas:BaseUrl"], UriKind.Absolute, out var uri) &&
-                uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort &&
-                ((uri.Host.Equals("api-sandbox.asaas.com", StringComparison.OrdinalIgnoreCase) && uri.AbsolutePath.TrimEnd('/') == "/v3") ||
-                 (uri.Host.Equals("sandbox.asaas.com", StringComparison.OrdinalIgnoreCase) && uri.AbsolutePath.TrimEnd('/') == "/api/v3")) &&
-                string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment) &&
-                !string.IsNullOrWhiteSpace(_configuration["Asaas:ApiKey"]);
-        }
+        public bool Habilitado() => RepasseAcesso.TentarObterConfiguracao(_configuration, out _, out _);
 
         public static string ValidarValores(ContaRepasse primeira, ContaRepasse segunda, decimal liquido, out decimal valor1, out decimal valor2)
         {
@@ -69,14 +60,19 @@ namespace ImobAPI.Integrations.Asaas
 
         public async Task ProcessarAsync(Repasse repasse, CancellationToken cancellationToken)
         {
-            if (!Habilitado())
+            HttpClient client;
+            try
+            {
+                if (!Habilitado()) throw new InvalidOperationException("Repasses desabilitados.");
+                client = _clients.CreateClient("AsaasRepasse");
+            }
+            catch (InvalidOperationException)
             {
                 repasse.Status = "BLOQUEADO";
-                repasse.Erro = "Repasses não habilitados ou URL não é do sandbox Asaas.";
+                repasse.Erro = "Repasses desabilitados ou configuração Asaas inválida; transferência não enviada.";
                 await PersistirResultadoAsync(repasse);
                 return;
             }
-            var client = _clients.CreateClient("AsaasRepasse");
             decimal saldo;
             try
             {

@@ -32,6 +32,7 @@ namespace ImobAPI.Context
         public DbSet<Cobranca> Cobrancas { get; set; }
         public DbSet<EventoWebhookAsaas> EventosWebhookAsaas { get; set; }
         public DbSet<EnvioCobrancaEmail> EnviosCobrancaEmail { get; set; }
+        public DbSet<ProgressoEmailCobranca> ProgressosEmailCobranca { get; set; }
         public DbSet<DocumentoAutentique> DocumentosAutentique { get; set; }
         public DbSet<SignatarioAutentique> SignatariosAutentique { get; set; }
         public DbSet<Repasse> Repasses { get; set; }
@@ -41,6 +42,8 @@ namespace ImobAPI.Context
         {
             base.OnModelCreating(modelBuilder);
             modelBuilder.Entity<Contrato>().Property(c => c.Id).UseIdentityColumn();
+            modelBuilder.Entity<Contrato>().Property(c => c.ChaveCriacao).HasMaxLength(32).UseCollation("Latin1_General_100_BIN2");
+            modelBuilder.Entity<Contrato>().HasIndex(c => c.ChaveCriacao).IsUnique();
             modelBuilder.Entity<Contrato>().Property(c => c.IdDocumentoAutentique).HasMaxLength(128).UseCollation("Latin1_General_100_BIN2");
             modelBuilder.Entity<Contrato>().Property(c => c.EnvioAutentiqueEmAndamento).IsConcurrencyToken();
             modelBuilder.Entity<Contrato>().Property(c => c.Testemunha1).HasMaxLength(255);
@@ -48,6 +51,9 @@ namespace ImobAPI.Context
             modelBuilder.Entity<Contrato>().Property(c => c.Testemunha3).HasMaxLength(255);
             modelBuilder.Entity<Contrato>().OwnsOne(c => c.ContaRepasse1, c => c.Property(p => p.Valor).HasPrecision(18, 4));
             modelBuilder.Entity<Contrato>().OwnsOne(c => c.ContaRepasse2, c => c.Property(p => p.Valor).HasPrecision(18, 4));
+            modelBuilder.Entity<Cobranca>().Property(c => c.ReferenciaCobrancaAsaas).HasMaxLength(64).UseCollation("Latin1_General_100_BIN2");
+            modelBuilder.Entity<Cobranca>().HasIndex(c => c.ReferenciaCobrancaAsaas).IsUnique();
+            modelBuilder.Entity<Cobranca>().Property(c => c.EstadoCriacaoAsaas).IsConcurrencyToken();
             modelBuilder.Entity<Cobranca>().OwnsOne(c => c.ContaRepasse1, c => c.Property(p => p.Valor).HasPrecision(18, 4));
             modelBuilder.Entity<Cobranca>().OwnsOne(c => c.ContaRepasse2, c => c.Property(p => p.Valor).HasPrecision(18, 4));
             modelBuilder.Entity<ReajusteAluguel>().HasIndex(r => new { r.ContratoId, r.DataBase }).IsUnique();

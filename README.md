@@ -187,12 +187,17 @@ Exemplo atual do projeto:
 
 ### 2) Configurar JWT
 
-Em `appsettings.json`/`appsettings.Development.json`:
+Configure `Jwt:Issuer`, `Jwt:Audience` e `Jwt:ExpirationInMinutes` em `appsettings.json` ou `appsettings.Development.json`. Para uso local, crie `appsettings.Local.json` na pasta do projeto com uma chave aleatória e exclusiva de pelo menos 32 caracteres:
 
-- `Jwt:Key`
-- `Jwt:Issuer`
-- `Jwt:Audience`
-- `Jwt:ExpirationInMinutes`
+```json
+{
+  "Jwt": {
+    "Key": "substitua-por-uma-chave-aleatoria-segura"
+  }
+}
+```
+
+Esse arquivo é carregado também fora do ambiente `Development`, é ignorado pelo Git e é copiado para a pasta de compilação, mas não para a publicação. Não compartilhe nem versione a chave ou a cópia na pasta de compilação. Variáveis de ambiente, como `Jwt__Key`, e argumentos de linha de comando têm prioridade sobre ele. Em produção, use um gerenciador de segredos ou uma variável de ambiente e uma chave diferente da local.
 
 ### 3) Executar
 
@@ -237,6 +242,8 @@ A API bloqueia novas criações para um contrato com documento vinculado ou envi
 
 A integração envia `notificationDisabled: true` ao criar ou atualizar clientes no Asaas. Para clientes já existentes, ela também desativa as notificações ao vinculá-los e antes de criar ou atualizar cobranças; se essa desativação falhar, a operação de cobrança não é enviada ao Asaas e a falha de sincronização é informada. Essa configuração é do cliente e desativa suas notificações de cobrança em todos os canais, inclusive para cobranças existentes, não apenas para a cobrança criada. Clientes existentes ainda não processados pela integração não são alterados em massa.
 
+Para criar cobranças e conciliar resultados incertos sem repetir envios automaticamente, consulte [criação segura de cobranças Asaas](docs/cobrancas-asaas-seguranca.md). Os clientes da API devem passar um UUID no cabeçalho `Idempotency-Key` tanto em `POST /Cobranca/Criar` quanto em `POST /Contrato/Criar`, preservando a mesma chave nas retentativas da mesma operação.
+
 ### E-mails agendados de cobrança
 
 Os dois serviços ficam **desabilitados por padrão** (`EmailCobranca:Habilitado`). Com a aplicação em execução, o job mensal verifica no dia 1, a partir de `HoraEnvio`, cobranças com vencimento naquele mês; o diário verifica a partir do mesmo horário as cobranças que vencem naquele dia. O padrão é 8h no fuso `America/Sao_Paulo`. São considerados apenas registros ativos, não pagos e com status Asaas `PENDING`, usando o e-mail de `Contrato.Contratante1` e o link HTTPS da cobrança. E-mail ou link ausentes ou inválidos são registrados nos logs e não enviados. A cobrança que vence no dia 1 pode receber **os dois e-mails**, pois são jobs distintos.
@@ -248,7 +255,7 @@ Para configurar:
 3. Configure `EmailCobranca:SenhaAplicativo` com a variável de ambiente `EmailCobranca__SenhaAplicativo` ou outro provedor seguro, nunca no repositório. O envio usa `smtp.gmail.com:587` com STARTTLS e uma [senha de app Google](https://support.google.com/accounts/answer/185833), se disponível para a conta; ela exige verificação em duas etapas e pode ser indisponível em contas administradas. A senha normal da conta não deve ser utilizada.
 4. Configure `EmailCobranca:Habilitado` como `true` e reinicie a aplicação. Configuração incompleta mantém o job correspondente parado e gera erro no log. Verifique as políticas e limites de envio da conta Google.
 
-Uma tentativa é reservada no banco por cobrança, job e período antes de enviar, evitando duplicidade inclusive entre instâncias. Após envio, o registro em `EnviosCobrancaEmail` fica `Enviado`; falhas ficam `FalhaOuIncerto`, e uma interrupção pode deixá-lo `EmEnvio`. Como SMTP não garante saber se a mensagem foi entregue após uma falha, **não há retentativa automática** desses registros: investigue no Gmail e nos logs antes de qualquer reenvio manual. Os jobs só executam enquanto a aplicação está ligada; se ela não estiver disponível no dia 1 ou no dia do vencimento, esse período não é recuperado automaticamente. O estado local depende da sincronização de pagamentos com o Asaas.
+Uma tentativa é reservada no banco por cobrança, job e período antes de enviar, evitando duplicidade inclusive entre instâncias. Após envio, o registro em `EnviosCobrancaEmail` fica `Enviado`; falhas ficam `FalhaOuIncerto`, e uma interrupção pode deixá-lo `EmEnvio`. Como SMTP não garante saber se a mensagem foi entregue após uma falha, **não há retentativa automática** desses registros: investigue no Gmail e nos logs antes de qualquer reenvio manual. Os jobs só executam enquanto a aplicação está ligada, mas após o reinício recuperam períodos perdidos dentro de uma janela configurável. Por padrão não enviam cobranças já vencidas e não recuperam períodos anteriores à primeira ativação. Leia as opções e limitações em [recuperação de e-mails](docs/recuperacao-emails-cobranca.md). O estado local depende da sincronização de pagamentos com o Asaas.
 
 ### Webhook de cobranças Asaas
 
@@ -256,11 +263,11 @@ Uma tentativa é reservada no banco por cobrança, job e período antes de envia
 2. Configure `Asaas:WebhookToken` por um provedor seguro, como variável de ambiente `Asaas__WebhookToken` ou user secrets. Use um segredo próprio para o webhook, diferente da chave da API Asaas, e configure o mesmo valor como `authToken` no Asaas. Sem esse segredo, o endpoint retorna `503`; token incorreto retorna `401`.
 3. Cadastre no Asaas a URL HTTPS pública `https://<seu-host>/AsaasWebhook/Receber`, selecione os eventos de cobrança desejados e use envio **sequencial** (`SEQUENTIALLY`). O Asaas envia o token no header `asaas-access-token`.
 
-O endpoint grava o evento antes de retornar `200`, sem guardar campos adicionais como dados de cartão. O ID do evento é único, portanto reenvios não repetem o processamento. Um serviço em segundo plano atualiza a cobrança por `IdCobrancaAsaas`: status e dados disponíveis; pagamento e data nos eventos de confirmação/recebimento; estorno integral ou recebimento em dinheiro desfeito; e inativação/restauração nos respectivos eventos. Estorno parcial não é tratado como estorno integral. Os eventos para uma mesma cobrança são processados na ordem de recebimento; eventos de cobrança ainda não cadastrada são mantidos pendentes e retentados a cada minuto. A aplicação deve permanecer em execução para processar a fila; monitore os logs e os registros pendentes em `EventosWebhookAsaas`, especialmente quando uma cobrança não for encontrada. Falhas de banco impedem a confirmação ao Asaas ou mantêm o evento pendente para nova tentativa.
+O endpoint grava o evento antes de retornar `200`, sem guardar campos adicionais como dados de cartão. O ID do evento é único, portanto reenvios não repetem o processamento. Um serviço em segundo plano atualiza a cobrança por `IdCobrancaAsaas`: status e dados disponíveis; pagamento e data nos eventos de confirmação/recebimento; estorno integral ou recebimento em dinheiro desfeito; e inativação/restauração nos respectivos eventos. Estorno parcial não é tratado como estorno integral. Os eventos para uma mesma cobrança são processados na ordem de recebimento; eventos de cobrança ainda não cadastrada são mantidos pendentes e retentados a cada minuto. Uma falha inesperada durante o processamento também é registrada e reagendada para um minuto depois, para que não monopolize a fila; eventos posteriores da mesma cobrança aguardam a resolução do anterior. A aplicação deve permanecer em execução para processar a fila; monitore os logs e os registros pendentes em `EventosWebhookAsaas`, especialmente quando uma cobrança não for encontrada ou houver falhas repetidas. Falhas de banco impedem a confirmação ao Asaas ou mantêm o evento pendente para nova tentativa. O Asaas pode interromper a fila de webhooks após 15 falhas consecutivas de entrega; monitore os logs de entrega e reative a fila após corrigir a causa, conforme a [documentação oficial](https://docs.asaas.com/docs/webhooks-1).
 
 A exclusão de cobrança não faz estorno e não cancela uma assinatura ou parcelamento. Eventos `TRANSFER_*` também são usados para acompanhar repasses, conforme a seção abaixo; outros eventos são registrados e ignorados. Consulte a [documentação de webhooks de cobrança](https://docs.asaas.com/docs/webhook-para-cobrancas) e os logs do Asaas em caso de fila pausada.
 
-### Dados de repasse em desenvolvimento
+### Dados de repasse
 
 Contratos e cobranças contêm `repasseAutomatico`, `contaRepasse1` e `contaRepasse2`. Cada conta armazena `modalidade` (`PIX_CHAVE`, `PIX_CONTA` ou `TED`), `tipoValor` (`FIXO` ou `PERCENTUAL`), `valor` e dados do destinatário. Os valores fixos aceitam duas casas decimais; percentuais aceitam quatro casas, entre zero e 100, e a soma dos percentuais não pode exceder 100. Ao gerar cobranças, as contas são copiadas do contrato. Para pré-preencher a primeira conta, o administrador pode consultar `GET /Contrato/DadosClienteParaRepasse/{id}` com o ID do proprietário antes de criar o contrato, ou `GET /Contrato/DadosProprietarioParaRepasse/{id}` com o ID do contrato existente. Essas rotas fornecem somente os dados já cadastrados no cliente; é necessário completar os dados faltantes. Somente administradores podem informar ou alterar as contas.
 
@@ -268,10 +275,13 @@ Contratos e cobranças contêm `repasseAutomatico`, `contaRepasse1` e `contaRepa
 
 #### Habilitação e funcionamento
 
-1. Aplique as migrações e configure `Asaas:ApiKey` e `Asaas:WebhookToken` por um provedor seguro. Se credenciais tiverem sido expostas em arquivos ou histórico, revogue-as e emita novas. A implementação só envia repasses ao sandbox, para `https://api-sandbox.asaas.com/v3` ou `https://sandbox.asaas.com/api/v3`.
-2. Configure `Asaas:RepassesHabilitados` como `true` (por exemplo, pela variável `Asaas__RepassesHabilitados`) e reinicie a aplicação. O padrão é `false`. O sandbox não elimina a necessidade de proteger o acesso: altere a senha padrão de administrador e não exponha o ambiente de desenvolvimento publicamente.
-3. No webhook configure envio sequencial dos eventos de cobrança, incluindo `PAYMENT_RECEIVED` e estornos, e dos eventos `TRANSFER_CREATED`, `TRANSFER_PENDING`, `TRANSFER_IN_BANK_PROCESSING`, `TRANSFER_BLOCKED`, `TRANSFER_DONE`, `TRANSFER_FAILED` e `TRANSFER_CANCELLED`. A aplicação precisa estar em execução para processar a fila.
-4. Para automatizar, um administrador configura `repasseAutomatico` e pelo menos uma conta na cobrança ou no contrato antes de gerar suas cobranças. Em `PAYMENT_RECEIVED`, com status `RECEIVED` e `netValue` válido, os destinos são reservados no banco e enviados separadamente. Dados inválidos ou líquido ausente são registrados no log e não geram transferência.
+1. Aplique as migrações e configure `Asaas:ApiKey` e `Asaas:WebhookToken` por um provedor seguro. Se credenciais tiverem sido expostas em arquivos ou histórico, revogue-as e emita novas. Use credenciais da conta e ambiente correspondentes: sandbox e produção são independentes ([documentação oficial](https://docs.asaas.com/docs/sandbox)).
+2. Configure `Asaas:BaseUrl` como `https://api-sandbox.asaas.com/v3` (também é aceito o endereço legado `https://sandbox.asaas.com/api/v3`) e `Asaas:RepassesHabilitados` como `true` para testes. Ambas as autorizações de repasse são `false` por padrão. O sandbox não elimina a necessidade de proteger o acesso: altere a senha padrão de administrador e não exponha o ambiente de desenvolvimento publicamente.
+3. Para produção, após homologação no sandbox e revisão de segurança, use a URL oficial **exata** `https://api.asaas.com/v3`, uma chave de produção e habilite **ambas** as opções `Asaas:RepassesHabilitados` e `Asaas:RepassesProducaoHabilitados` como `true` (por exemplo, variáveis `Asaas__RepassesHabilitados` e `Asaas__RepassesProducaoHabilitados`). Sem a segunda autorização, produção permanece bloqueada mesmo com a primeira ativa. Apenas uma barra final opcional é aceita nas URLs; variações de maiúsculas, portas explícitas, usuário, consulta, fragmento ou caminhos adicionais são rejeitadas. A URL e a chave são compartilhadas com cobranças: a mudança de ambiente também as afeta; nunca aponte dados ou filas de sandbox para produção sem análise e conciliação.
+4. No webhook configure envio sequencial dos eventos de cobrança, incluindo `PAYMENT_RECEIVED` e estornos, e dos eventos `TRANSFER_CREATED`, `TRANSFER_PENDING`, `TRANSFER_IN_BANK_PROCESSING`, `TRANSFER_BLOCKED`, `TRANSFER_DONE`, `TRANSFER_FAILED` e `TRANSFER_CANCELLED`. A aplicação precisa estar em execução para processar a fila.
+5. Para automatizar, um administrador configura `repasseAutomatico` e pelo menos uma conta na cobrança ou no contrato antes de gerar suas cobranças. Em `PAYMENT_RECEIVED`, com status `RECEIVED` e `netValue` válido, os destinos são reservados no banco e enviados separadamente. Dados inválidos ou líquido ausente são registrados no log e não geram transferência.
+
+Para desativar, defina `Asaas:RepassesHabilitados` como `false`; para bloquear apenas produção, defina `Asaas:RepassesProducaoHabilitados` como `false`. Reinicie a aplicação para garantir a aplicação da configuração. A desativação não cancela solicitações já iniciadas nem transferências no Asaas; itens não enviados podem ficar `BLOQUEADO` e exigem retomada manual após correção. A autorização é verificada antes do envio e ao criar o cliente, mas não interrompe uma requisição já em andamento.
 
 Para repasse manual, um administrador envia `POST /Repasse/Manual` com o ID da cobrança e as contas. Exemplo para um destinatário Pix:
 
@@ -298,7 +308,13 @@ Percentuais são calculados sobre o líquido informado no webhook, arredondados 
 
 Nenhum POST é automaticamente repetido depois de iniciado. Para `INCERTO` ou `ENVIANDO` interrompido, localize a transferência no Asaas e use `POST /Repasse/Conciliar/{id}` com `{ "idTransferenciaAsaas": "..." }`; a API consulta o Asaas e compara a referência e o valor antes de associá-la. A ausência de uma transferência em uma consulta não prova que o envio não ocorreu: investigue antes de qualquer novo envio. Para operações locais `BLOQUEADO` comprovadamente não enviadas, após corrigir saldo/configuração, um administrador pode usar `POST /Repasse/RetomarNaoEnviados/{cobrancaId}`. Rejeições e falhas do Asaas exigem análise; não são reenviadas automaticamente.
 
-Eventos de estorno ou contestação conhecidos antes do envio bloqueiam a transferência, inclusive se houver um novo evento de recebimento posterior; esses casos exigem análise manual. Um estorno pode chegar após o início do envio: transferências externas não são revertidas automaticamente. A atualização de contratos atualmente regenera cobranças e pode deixar cobranças antigas no Asaas; revise-as antes de ativar repasses. O seed cria um administrador com senha padrão e outras rotas existentes expõem dados de clientes; esta configuração é somente para desenvolvimento e deve passar por revisão de segurança antes de uso real.
+Eventos de estorno ou contestação conhecidos antes do envio bloqueiam a transferência, inclusive se houver um novo evento de recebimento posterior; esses casos exigem análise manual. Um estorno pode chegar após o início do envio: transferências externas não são revertidas automaticamente. Contratos com histórico de cobranças não podem ser atualizados pela API até existir um fluxo seguro de alteração; cobranças antigas no Asaas ainda precisam ser conciliadas. O seed cria um administrador com senha padrão e outras rotas existentes expõem dados de clientes; esta configuração é somente para desenvolvimento e deve passar por revisão de segurança antes de uso real.
+
+### Operação e monitoramento
+
+Os serviços em segundo plano dependem de a aplicação e o banco estarem disponíveis. Configure no ambiente de hospedagem reinício automático e monitoramento externo de disponibilidade, logs e conectividade com o banco; por exemplo, um contêiner Docker pode usar `--restart unless-stopped`, além de monitoramento independente. A aplicação não configura o serviço de alertas nem o ambiente de hospedagem automaticamente.
+
+Um administrador pode consultar `GET /MonitoramentoIntegracoes` para obter a quantidade de webhooks pendentes e a data UTC do mais antigo, as contagens por status dos repasses pendentes ou problemáticos e dos e-mails em envio ou com resultado incerto, e a última referência concluída por job de e-mail. Configure alertas externos para eventos pendentes por tempo excessivo, cursores atrasados, repasses incertos/bloqueados e falhas ou envios de e-mail presos; investigue antes de qualquer reenvio. A resposta não confirma que os jobs estão ativos ou que os serviços externos estão disponíveis. Monitore também a fila e os logs no painel Asaas.
 
 ### URLs padrão de desenvolvimento
 

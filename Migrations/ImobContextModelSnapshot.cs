@@ -143,6 +143,9 @@ namespace ImobAPI.Migrations
                     b.Property<int?>("ContratoId")
                         .HasColumnType("int");
 
+                    b.Property<string>("DadosCriacaoAsaas")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime?>("DataAtualizacao")
                         .HasColumnType("datetime2");
 
@@ -158,6 +161,10 @@ namespace ImobAPI.Migrations
                     b.Property<string>("ErroSincronizacaoAsaas")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("EstadoCriacaoAsaas")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
                     b.Property<string>("IdCobrancaAsaas")
                         .HasColumnType("nvarchar(max)");
 
@@ -172,6 +179,11 @@ namespace ImobAPI.Migrations
 
                     b.Property<bool>("Pago")
                         .HasColumnType("bit");
+
+                    b.Property<string>("ReferenciaCobrancaAsaas")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
 
                     b.Property<bool>("RepasseAutomatico")
                         .HasColumnType("bit");
@@ -200,6 +212,10 @@ namespace ImobAPI.Migrations
 
                     b.HasIndex("ContratoId");
 
+                    b.HasIndex("ReferenciaCobrancaAsaas")
+                        .IsUnique()
+                        .HasFilter("[ReferenciaCobrancaAsaas] IS NOT NULL");
+
                     b.HasIndex("TipoCobrancaId");
 
                     b.ToTable("Cobrancas");
@@ -221,6 +237,11 @@ namespace ImobAPI.Migrations
 
                     b.Property<int?>("CadastradorId")
                         .HasColumnType("int");
+
+                    b.Property<string>("ChaveCriacao")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)")
+                        .UseCollation("Latin1_General_100_BIN2");
 
                     b.Property<int?>("Contratante1Id")
                         .HasColumnType("int");
@@ -312,6 +333,10 @@ namespace ImobAPI.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CadastradorId");
+
+                    b.HasIndex("ChaveCriacao")
+                        .IsUnique()
+                        .HasFilter("[ChaveCriacao] IS NOT NULL");
 
                     b.HasIndex("Contratante1Id");
 
@@ -766,6 +791,20 @@ namespace ImobAPI.Migrations
                     b.HasIndex("CadastradorId");
 
                     b.ToTable("ObjetosContrato");
+                });
+
+            modelBuilder.Entity("ImobAPI.Entities.ProgressoEmailCobranca", b =>
+                {
+                    b.Property<string>("Tipo")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime>("UltimaReferencia")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Tipo");
+
+                    b.ToTable("ProgressosEmailCobranca");
                 });
 
             modelBuilder.Entity("ImobAPI.Entities.ReajusteAluguel", b =>

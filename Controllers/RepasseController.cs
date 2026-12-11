@@ -30,7 +30,7 @@ namespace ImobAPI.Controllers
         public async Task<IActionResult> Manual([FromBody] SolicitacaoRepasse pedido, CancellationToken cancellationToken)
         {
             if (!RepasseConfiguracao.Administrador(_context, User)) return Forbid();
-            if (!_service.Habilitado()) return StatusCode(503, "Repasses desabilitados ou ambiente Asaas não é sandbox.");
+            if (!_service.Habilitado()) return StatusCode(503, "Repasses desabilitados ou configuração Asaas inválida.");
             if (pedido == null) return BadRequest("Informe a solicitação.");
             await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken);
             await _context.Database.ExecuteSqlRawAsync("DECLARE @result int; EXEC @result = sp_getapplock @Resource = 'ImobAPI.AsaasWebhookProcessor', @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000; IF @result < 0 THROW 51000, 'Nao foi possivel obter lock de repasse.', 1;", cancellationToken);
@@ -65,7 +65,7 @@ namespace ImobAPI.Controllers
         public async Task<IActionResult> RetomarNaoEnviados(int cobrancaId, CancellationToken cancellationToken)
         {
             if (!RepasseConfiguracao.Administrador(_context, User)) return Forbid();
-            if (!_service.Habilitado()) return StatusCode(503, "Repasses desabilitados ou ambiente Asaas não é sandbox.");
+            if (!_service.Habilitado()) return StatusCode(503, "Repasses desabilitados ou configuração Asaas inválida.");
             var alterados = await _context.Repasses.Where(r => r.CobrancaId == cobrancaId && r.Status == "BLOQUEADO")
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, "NA_FILA").SetProperty(r => r.Erro, (string)null)
                     .SetProperty(r => r.AtualizadoEmUtc, DateTime.UtcNow), cancellationToken);
@@ -78,7 +78,7 @@ namespace ImobAPI.Controllers
         public async Task<IActionResult> Conciliar(long id, [FromBody] Conciliacao pedido, CancellationToken cancellationToken)
         {
             if (!RepasseConfiguracao.Administrador(_context, User)) return Forbid();
-            if (!_service.Habilitado()) return StatusCode(503, "Repasses desabilitados ou ambiente Asaas não é sandbox.");
+            if (!_service.Habilitado()) return StatusCode(503, "Repasses desabilitados ou configuração Asaas inválida.");
             if (string.IsNullOrWhiteSpace(pedido?.IdTransferenciaAsaas) || pedido.IdTransferenciaAsaas.Length > 128) return BadRequest("Informe o ID da transferência no Asaas.");
             var repasse = await _context.Repasses.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
             if (repasse == null) return NotFound();
@@ -89,6 +89,10 @@ namespace ImobAPI.Controllers
                 using var resposta = await _clients.CreateClient("AsaasRepasse").GetAsync("transfers/" + Uri.EscapeDataString(pedido.IdTransferenciaAsaas), cancellationToken);
                 if (!resposta.IsSuccessStatusCode) return StatusCode(502, $"Consulta ao Asaas falhou: HTTP {(int)resposta.StatusCode}.");
                 transferencia = await resposta.Content.ReadFromJsonAsync<AsaasWebhookTransfer>(cancellationToken: cancellationToken);
+            }
+            catch (InvalidOperationException)
+            {
+                return StatusCode(503, "Repasses desabilitados ou configuração Asaas inválida.");
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
             {

@@ -12,6 +12,9 @@ using ImobAPI.Integrations.Asaas;
 using ImobAPI.Integrations.Email;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true)
+    .AddEnvironmentVariables()
+    .AddCommandLine(args);
 
 // Add services to the container.
 builder.Services.AddDbContext<ImobContext>(options =>
@@ -255,12 +258,8 @@ builder.Services.AddHttpClient<ImobAPI.Integrations.Autentique.AutentiqueService
 builder.Services.AddHttpClient("AutentiqueDownload")
     .RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-builder.Services.AddHttpClient("AsaasRepasse", client =>
-{
-    client.BaseAddress = new Uri(builder.Configuration["Asaas:BaseUrl"]!.TrimEnd('/') + "/");
-    client.DefaultRequestHeaders.Add("access_token", builder.Configuration["Asaas:ApiKey"]);
-    client.DefaultRequestHeaders.Add("User-Agent", "ImobAPI");
-}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient("AsaasRepasse", client => RepasseAcesso.ConfigurarCliente(client, builder.Configuration))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<RepasseService>();
 builder.Services.AddHostedService<RepasseWorker>();
 
@@ -273,6 +272,7 @@ builder.Services.AddHostedService<AsaasWebhookProcessor>();
 builder.Services.Configure<EmailCobrancaOptions>(builder.Configuration.GetSection("EmailCobranca"));
 builder.Services.AddScoped<IEmailCobrancaSender, GmailCobrancaSender>();
 builder.Services.AddScoped<CobrancaEmailJobRunner>();
+builder.Services.AddScoped<CobrancaEmailRecuperacao>();
 builder.Services.AddHostedService<CobrancaMensalEmailJob>();
 builder.Services.AddHostedService<CobrancaVencimentoEmailJob>();
 

@@ -32,17 +32,20 @@ namespace ImobAPI.Integrations.Email
             var fim = mensal ? inicio.AddMonths(1) : inicio.AddDays(1);
             var assunto = mensal ? _options.AssuntoMensal : _options.AssuntoVencimento;
             var texto = mensal ? _options.TextoMensal : _options.TextoVencimento;
+            var fuso = TimeZoneInfo.FindSystemTimeZoneById(_options.FusoHorario);
+            var vencimentoMinimo = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, fuso).Date.AddDays(-_options.DiasAposVencimento);
             var ids = await _context.Cobrancas.AsNoTracking()
-                .Where(c => c.Ativo && !c.Pago && c.Status == "PENDING" && c.Vencimento >= inicio && c.Vencimento < fim)
+                .Where(c => c.Ativo && !c.Pago && c.Status == "PENDING" && c.Vencimento >= inicio && c.Vencimento < fim && c.Vencimento >= vencimentoMinimo)
                 .Where(c => !_context.EnviosCobrancaEmail.Any(e => e.CobrancaId == c.Id && e.Tipo == tipo && e.Referencia == inicio))
                 .Select(c => c.Id).ToListAsync(cancellationToken);
 
             foreach (var id in ids)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                vencimentoMinimo = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, fuso).Date.AddDays(-_options.DiasAposVencimento);
                 var cobranca = await _context.Cobrancas.AsNoTracking()
                     .Include(c => c.Contrato).ThenInclude(c => c.Contratante1)
-                    .FirstOrDefaultAsync(c => c.Id == id && c.Ativo && !c.Pago && c.Status == "PENDING" && c.Vencimento >= inicio && c.Vencimento < fim, cancellationToken);
+                    .FirstOrDefaultAsync(c => c.Id == id && c.Ativo && !c.Pago && c.Status == "PENDING" && c.Vencimento >= inicio && c.Vencimento < fim && c.Vencimento >= vencimentoMinimo, cancellationToken);
                 if (cobranca == null) continue;
                 var cliente = cobranca.Contrato?.Contratante1;
                 if (cliente == null || !MailAddress.TryCreate(cliente.Email, out _) ||
@@ -74,6 +77,15 @@ namespace ImobAPI.Integrations.Email
 
                 try
                 {
+                    vencimentoMinimo = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, fuso).Date.AddDays(-_options.DiasAposVencimento);
+                    var aindaElegivel = await _context.Cobrancas.AsNoTracking().AnyAsync(c => c.Id == id && c.Ativo && !c.Pago && c.Status == "PENDING" && c.Vencimento >= inicio && c.Vencimento < fim && c.Vencimento >= vencimentoMinimo, cancellationToken);
+                    if (!aindaElegivel)
+                    {
+                        envio.Situacao = "Cancelado";
+                        envio.ConcluidoEmUtc = DateTime.UtcNow;
+                        await _context.SaveChangesAsync(cancellationToken);
+                        continue;
+                    }
                     await _sender.EnviarAsync(cliente.Email, Renderizar(assunto, cobranca, cliente), Renderizar(texto, cobranca, cliente), cancellationToken);
                     envio.Situacao = "Enviado";
                     envio.ConcluidoEmUtc = DateTime.UtcNow;

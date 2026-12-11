@@ -4,6 +4,9 @@
     {
         public int Id { get; set; }
         public string IdCobrancaAsaas { get; set; }
+        public string ReferenciaCobrancaAsaas { get; set; }
+        public int EstadoCriacaoAsaas { get; set; }
+        public string DadosCriacaoAsaas { get; set; }
         public Usuario Cadastrador { get; set; }
         public Contrato Contrato { get; set; }
         public TipoCobranca TipoCobranca { get; set; }

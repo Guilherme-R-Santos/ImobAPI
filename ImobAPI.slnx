@@ -1,3 +1,5 @@
 <Solution>
   <Project Path="ImobAPI.csproj" />
+  <Project Path="tests\ImobAPI.Tests\ImobAPI.Tests.csproj" />
+  <Project Path="tests\EmailRecuperacao.Tests\EmailRecuperacao.Tests.csproj" />
 </Solution>

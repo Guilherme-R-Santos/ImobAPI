@@ -9,6 +9,13 @@ namespace ImobAPI.Controllers
     [Route("[controller]")]
     public class CobrancaController : ControllerBase
     {
+        public sealed class GeracaoBloqueadaException : InvalidOperationException
+        {
+            public GeracaoBloqueadaException(string mensagem) : base(mensagem) { }
+        }
+
+        public sealed class SincronizacaoConcorrenteException : Exception { }
+
         private readonly Context.ImobContext _context;
         private readonly IAsaasService _asaasService;
         public CobrancaController(Context.ImobContext context, IAsaasService asaasService)
@@ -19,6 +26,12 @@ namespace ImobAPI.Controllers
         [HttpPost("Criar")]
         public async Task<IActionResult> Create(Entities.Cobranca cobranca)
         {
+            if (!Guid.TryParse(Request.Headers["Idempotency-Key"].ToString(), out var chave))
+                return BadRequest("Informe Idempotency-Key com um UUID exclusivo para esta cobrança.");
+            var referencia = $"cob-{chave:N}";
+            var existente = await _context.Cobrancas.AsNoTracking().FirstOrDefaultAsync(c => c.ReferenciaCobrancaAsaas == referencia);
+            if (existente != null)
+                return Conflict(new { mensagem = "Chave já utilizada; consulte a cobrança existente e use a retentativa se necessário.", cobrancaId = existente.Id });
             if ((cobranca.RepasseAutomatico || cobranca.ContaRepasse1 != null || cobranca.ContaRepasse2 != null) && !RepasseConfiguracao.Administrador(_context, User)) return Forbid();
             if (cobranca.RepasseAutomatico && cobranca.ContaRepasse1 == null && cobranca.ContaRepasse2 == null) return BadRequest("Informe ao menos um destinatário para o repasse automático.");
             var erroRepasse = RepasseConfiguracao.ValidarContas(cobranca.ContaRepasse1, cobranca.ContaRepasse2);
@@ -33,12 +46,28 @@ namespace ImobAPI.Controllers
                 return BadRequest("O Contratante1 deste contrato ainda não possui cadastro no Asaas (IdClienteAsaas vazio). Cadastre/atualize o cliente antes de criar a cobrança.");
             }
 
-            await SincronizarComAsaasAsync(cobranca);
-
+            cobranca.Id = 0;
+            cobranca.IdCobrancaAsaas = null;
+            cobranca.ReferenciaCobrancaAsaas = referencia;
+            cobranca.EstadoCriacaoAsaas = 0;
+            cobranca.SincronizadoAsaas = false;
+            cobranca.ErroSincronizacaoAsaas = null;
             cobranca.DataCadastro = DateTime.Now;
             cobranca.Ativo = true;
             _context.Cobrancas.Add(cobranca);
-            _context.SaveChanges();
+            try
+            {
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                _context.Entry(cobranca).State = EntityState.Detached;
+                existente = await _context.Cobrancas.AsNoTracking().FirstOrDefaultAsync(c => c.ReferenciaCobrancaAsaas == referencia);
+                if (existente == null) throw;
+                return Conflict(new { mensagem = "Chave já utilizada; consulte a cobrança existente e use a retentativa se necessário.", cobrancaId = existente.Id });
+            }
+            try { await SincronizarComAsaasAsync(cobranca); }
+            catch (SincronizacaoConcorrenteException) { return Conflict(new { mensagem = "Estado alterado durante a sincronização; consulte a cobrança antes de retentar.", cobrancaId = cobranca.Id }); }
 
             if (!cobranca.SincronizadoAsaas)
             {
@@ -48,28 +77,36 @@ namespace ImobAPI.Controllers
             return Ok(cobranca);
         }
 
+        [NonAction]
         public async Task<List<Entities.Cobranca>> GerarCobrancasDoContratoAsync(int contratoId)
         {
-            var contrato = _context.Contratos
+            await using var transacao = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            await BloquearContratoAsync(contratoId);
+            var cobrancas = await PersistirParcelasAsync(contratoId);
+            await transacao.CommitAsync();
+            await transacao.DisposeAsync();
+            await SincronizarParcelasAsync(cobrancas);
+            return cobrancas;
+        }
+
+        internal Task BloquearContratoAsync(int contratoId) =>
+            _context.Database.ExecuteSqlInterpolatedAsync($"SELECT Id FROM Contratos WITH (UPDLOCK, HOLDLOCK) WHERE Id = {contratoId}");
+
+        internal async Task<List<Entities.Cobranca>> PersistirParcelasAsync(int contratoId)
+        {
+            if (await _context.Cobrancas.AnyAsync(c => c.Contrato.Id == contratoId))
+                throw new GeracaoBloqueadaException("Contrato possui histórico de cobranças; geração automática bloqueada.");
+            var contrato = await _context.Contratos
                 .Include(c => c.Cadastrador)
                 .Include(c => c.Contratante1)
-                .FirstOrDefault(c => c.Id == contratoId) ?? throw new Exception("Contrato não encontrado");
-
+                .FirstOrDefaultAsync(c => c.Id == contratoId) ?? throw new Exception("Contrato não encontrado");
+            await _context.Entry(contrato).ReloadAsync();
+            await _context.Entry(contrato).Reference(c => c.Cadastrador).LoadAsync();
+            await _context.Entry(contrato).Reference(c => c.Contratante1).LoadAsync();
             var tipoCobranca = _context.TiposCobranca.AsEnumerable()
                 .FirstOrDefault(t => string.Equals(t.Nome?.Trim(), "boleto", StringComparison.OrdinalIgnoreCase))
                 ?? _context.TiposCobranca.FirstOrDefault()
                 ?? throw new Exception("Nenhum tipo de cobrança cadastrado");
-
-            var cobrancasAntigas = _context.Cobrancas
-                .Where(c => c.Contrato.Id == contrato.Id && c.Ativo && !c.Pago)
-                .ToList();
-            foreach (var antiga in cobrancasAntigas)
-            {
-                antiga.Ativo = false;
-                antiga.DataInativacao = DateTime.Now;
-                antiga.DataAtualizacao = DateTime.Now;
-            }
-
             var inicio = contrato.DataInicioVigencia ?? DateTime.Today;
             var cobrancas = new List<Entities.Cobranca>();
             for (int i = 0; i < contrato.PrazoMeses; i++)
@@ -92,24 +129,26 @@ namespace ImobAPI.Controllers
                     ContaRepasse1 = CopiarContaRepasse(contrato.ContaRepasse1),
                     ContaRepasse2 = CopiarContaRepasse(contrato.ContaRepasse2),
                     DataCadastro = DateTime.Now,
-                    Ativo = true
+                    Ativo = true,
+                    ReferenciaCobrancaAsaas = $"cob-{Guid.NewGuid():N}",
+                    EstadoCriacaoAsaas = 0,
+                    SincronizadoAsaas = false
                 };
 
                 if (string.IsNullOrWhiteSpace(contrato.Contratante1?.IdClienteAsaas))
-                {
-                    cobranca.SincronizadoAsaas = false;
                     cobranca.ErroSincronizacaoAsaas = "Contratante1 sem cadastro no Asaas (IdClienteAsaas vazio).";
-                }
-                else
-                {
-                    await SincronizarComAsaasAsync(cobranca);
-                }
-
                 _context.Cobrancas.Add(cobranca);
                 cobrancas.Add(cobranca);
             }
-            _context.SaveChanges();
+            await _context.SaveChangesAsync();
             return cobrancas;
+        }
+
+        internal async Task SincronizarParcelasAsync(List<Entities.Cobranca> cobrancas)
+        {
+            foreach (var cobranca in cobrancas)
+                if (!string.IsNullOrWhiteSpace(cobranca.Contrato.Contratante1?.IdClienteAsaas))
+                    await SincronizarComAsaasAsync(cobranca);
         }
 
         private static Entities.ContaRepasse CopiarContaRepasse(Entities.ContaRepasse conta)
@@ -142,42 +181,109 @@ namespace ImobAPI.Controllers
                 Value = cobranca.Valor,
                 DueDate = cobranca.Vencimento?.ToString("yyyy-MM-dd"),
                 Description = cobranca.Nome,
-                ExternalReference = cobranca.Contrato.Id.ToString()
+                ExternalReference = cobranca.ReferenciaCobrancaAsaas
             };
         }
 
         private async Task SincronizarComAsaasAsync(Entities.Cobranca cobranca)
         {
-            var asaasRequest = MontarAsaasRequest(cobranca);
-
+            var request = MontarAsaasRequest(cobranca);
             try
             {
-                if (string.IsNullOrWhiteSpace(cobranca.IdCobrancaAsaas))
+                if (!string.IsNullOrWhiteSpace(cobranca.IdCobrancaAsaas))
                 {
-                    var asaasCriacao = await _asaasService.CriarCobrancaAsync(asaasRequest);
-                    cobranca.IdCobrancaAsaas = asaasCriacao.Id;
-                    cobranca.Status = asaasCriacao.Status;
-                    cobranca.LinkBoleto = asaasCriacao.BankSlipUrl ?? asaasCriacao.InvoiceUrl;
-                    cobranca.NossoNumero = asaasCriacao.NossoNumero;
-                    cobranca.valorLiquido = asaasCriacao.NetValue;
+                    var atualizada = await _asaasService.AtualizarCobrancaAsync(cobranca.IdCobrancaAsaas, request);
+                    if (atualizada == null || atualizada.Id != cobranca.IdCobrancaAsaas)
+                        throw new AsaasIntegrationException("Resposta de atualização sem o identificador esperado; preservado o vínculo existente.");
+                    AplicarResposta(cobranca, atualizada);
                 }
                 else
                 {
-                    var asaasAtualizacao = await _asaasService.AtualizarCobrancaAsync(cobranca.IdCobrancaAsaas, asaasRequest);
-                    cobranca.Status = asaasAtualizacao.Status;
-                    cobranca.LinkBoleto = asaasAtualizacao.BankSlipUrl ?? asaasAtualizacao.InvoiceUrl;
-                    cobranca.NossoNumero = asaasAtualizacao.NossoNumero;
-                    cobranca.valorLiquido = asaasAtualizacao.NetValue;
-                }
+                    if (cobranca.EstadoCriacaoAsaas == 2 || string.IsNullOrWhiteSpace(cobranca.ReferenciaCobrancaAsaas))
+                        throw new AsaasIntegrationException("Cobrança legada sem identificador Asaas: conciliação manual obrigatória antes de qualquer novo envio.");
 
-                cobranca.SincronizadoAsaas = true;
-                cobranca.ErroSincronizacaoAsaas = null;
+                    if (request.Value <= 0 || !double.IsFinite(request.Value) || request.Value != Math.Round(request.Value, 2) ||
+                        !DateTime.TryParseExact(request.DueDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
+                        throw new AsaasIntegrationException("Valor ou vencimento inválido para criação segura.");
+                    var dadosCriacao = System.Text.Json.JsonSerializer.Serialize(request);
+                    var claimed = await _context.Cobrancas
+                        .Where(c => c.Id == cobranca.Id && c.EstadoCriacaoAsaas == 0 && c.IdCobrancaAsaas == null && c.Ativo
+                            && c.Nome == cobranca.Nome && c.Valor == cobranca.Valor && c.Vencimento == cobranca.Vencimento
+                            && c.Contrato.Id == cobranca.Contrato.Id && c.TipoCobranca.Id == cobranca.TipoCobranca.Id
+                            && c.Contrato.Contratante1.IdClienteAsaas == request.Customer && c.TipoCobranca.Nome == cobranca.TipoCobranca.Nome)
+                        .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.EstadoCriacaoAsaas, 1)
+                            .SetProperty(c => c.DadosCriacaoAsaas, dadosCriacao));
+                    if (claimed == 1)
+                    {
+                        _context.Entry(cobranca).Property(c => c.DadosCriacaoAsaas).CurrentValue = dadosCriacao;
+                        _context.Entry(cobranca).Property(c => c.DadosCriacaoAsaas).OriginalValue = dadosCriacao;
+                        _context.Entry(cobranca).Property(c => c.EstadoCriacaoAsaas).CurrentValue = 1;
+                        _context.Entry(cobranca).Property(c => c.EstadoCriacaoAsaas).OriginalValue = 1;
+                        var criada = await _asaasService.CriarCobrancaAsync(request);
+                        if (string.IsNullOrWhiteSpace(criada?.Id))
+                            throw new AsaasIntegrationException("Asaas não retornou o identificador da cobrança; resultado incerto.");
+                        AplicarResposta(cobranca, criada);
+                        cobranca.EstadoCriacaoAsaas = 0;
+                    }
+                    else
+                    {
+                        await _context.Entry(cobranca).ReloadAsync();
+                        if (!string.IsNullOrWhiteSpace(cobranca.IdCobrancaAsaas)) return;
+                        if (cobranca.EstadoCriacaoAsaas != 1)
+                            throw new AsaasIntegrationException("Estado de criação mudou; tente novamente.");
+                        AsaasPaymentRequest original;
+                        try { original = System.Text.Json.JsonSerializer.Deserialize<AsaasPaymentRequest>(cobranca.DadosCriacaoAsaas ?? ""); }
+                        catch (System.Text.Json.JsonException) { throw new AsaasIntegrationException("Dados originais indisponíveis; conciliação manual obrigatória."); }
+                        if (original == null || original.ExternalReference != cobranca.ReferenciaCobrancaAsaas)
+                            throw new AsaasIntegrationException("Dados originais indisponíveis ou divergentes; conciliação manual obrigatória.");
+                        var encontradas = await _asaasService.BuscarCobrancasPorReferenciaAsync(cobranca.ReferenciaCobrancaAsaas);
+                        if (encontradas.Count != 1 || !PagamentoCorresponde(encontradas[0], original))
+                            throw new AsaasIntegrationException("Resultado incerto ou divergente na consulta ao Asaas; não foi feito novo envio.");
+                        request = original;
+                        AplicarResposta(cobranca, encontradas[0]);
+                        cobranca.EstadoCriacaoAsaas = 0;
+                    }
+                }
+                await using var transacao = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+                var atual = await _context.Cobrancas.AsNoTracking().Where(c => c.Id == cobranca.Id)
+                    .Select(c => new { c.Nome, c.Valor, c.Vencimento, Cliente = c.Contrato.Contratante1.IdClienteAsaas, Tipo = c.TipoCobranca.Nome }).SingleAsync();
+                var divergente = atual.Nome != request.Description || atual.Valor != request.Value ||
+                    atual.Vencimento?.ToString("yyyy-MM-dd") != request.DueDate || atual.Cliente != request.Customer || MapBillingType(atual.Tipo) != request.BillingType;
+                cobranca.SincronizadoAsaas = !divergente;
+                cobranca.ErroSincronizacaoAsaas = divergente ? "Dados locais divergiram do envio; atualize a cobrança vinculada antes de considerá-la sincronizada." : null;
+                try { await _context.SaveChangesAsync(); }
+                catch (DbUpdateConcurrencyException) { throw new SincronizacaoConcorrenteException(); }
+                await transacao.CommitAsync();
+                return;
             }
-            catch (AsaasIntegrationException ex)
+            catch (Exception ex) when (ex is AsaasIntegrationException || ex is HttpRequestException || ex is TaskCanceledException || ex is System.Text.Json.JsonException || ex is System.IO.IOException)
             {
+                if (ex is AsaasIntegrationException erro && erro.EnvioComprovadamenteNaoRealizado && cobranca.EstadoCriacaoAsaas == 1)
+                    cobranca.EstadoCriacaoAsaas = 0;
                 cobranca.SincronizadoAsaas = false;
                 cobranca.ErroSincronizacaoAsaas = ex.Message;
             }
+            try { await _context.SaveChangesAsync(); }
+            catch (DbUpdateConcurrencyException) { throw new SincronizacaoConcorrenteException(); }
+        }
+
+        private static bool PagamentoCorresponde(AsaasPaymentResponse pagamento, AsaasPaymentRequest original)
+        {
+            return pagamento != null && !string.IsNullOrWhiteSpace(pagamento.Id) &&
+                pagamento.ExternalReference == original.ExternalReference && pagamento.Customer == original.Customer &&
+                pagamento.BillingType == original.BillingType && double.IsFinite(pagamento.Value) &&
+                pagamento.Value == original.Value && pagamento.DueDate == original.DueDate &&
+                original.Value > 0 && original.Value == Math.Round(original.Value, 2) &&
+                DateTime.TryParseExact(original.DueDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _);
+        }
+
+        private static void AplicarResposta(Entities.Cobranca cobranca, AsaasPaymentResponse pagamento)
+        {
+            cobranca.IdCobrancaAsaas = pagamento.Id;
+            cobranca.Status = pagamento.Status;
+            cobranca.LinkBoleto = pagamento.BankSlipUrl ?? pagamento.InvoiceUrl;
+            cobranca.NossoNumero = pagamento.NossoNumero;
+            cobranca.valorLiquido = pagamento.NetValue;
         }
 
         private static string MapBillingType(string tipoCobrancaNome)
@@ -237,6 +343,8 @@ namespace ImobAPI.Controllers
                 return NotFound("Cobrança não encontrada.");
             }
 
+            if (string.IsNullOrWhiteSpace(existingCobranca.IdCobrancaAsaas) && existingCobranca.EstadoCriacaoAsaas != 0)
+                return Conflict("Criação incerta: concilie antes de inativar a cobrança.");
             var erroCancelamentoAsaas = await InativarCobrancaAsync(existingCobranca);
             _context.SaveChanges();
 
@@ -268,6 +376,12 @@ namespace ImobAPI.Controllers
                     continue;
                 }
 
+                if (string.IsNullOrWhiteSpace(cobranca.IdCobrancaAsaas) && cobranca.EstadoCriacaoAsaas != 0)
+                {
+                    houveFalha = true;
+                    resultados.Add(new { id, inativada = false, mensagem = "Criação incerta: concilie antes de inativar a cobrança." });
+                    continue;
+                }
                 var erroCancelamentoAsaas = await InativarCobrancaAsync(cobranca);
                 if (erroCancelamentoAsaas != null)
                 {
@@ -286,6 +400,8 @@ namespace ImobAPI.Controllers
 
         private async Task<AsaasIntegrationException?> InativarCobrancaAsync(Entities.Cobranca cobranca)
         {
+            if (string.IsNullOrWhiteSpace(cobranca.IdCobrancaAsaas) && cobranca.EstadoCriacaoAsaas != 0)
+                return new AsaasIntegrationException("Criação incerta: concilie antes de inativar a cobrança.");
             AsaasIntegrationException? erroCancelamentoAsaas = null;
             if (!string.IsNullOrWhiteSpace(cobranca.IdCobrancaAsaas))
             {
@@ -330,6 +446,8 @@ namespace ImobAPI.Controllers
             if (updatedCobranca.RepasseAutomatico && updatedCobranca.ContaRepasse1 == null && updatedCobranca.ContaRepasse2 == null) return BadRequest("Informe ao menos um destinatário para o repasse automático.");
             var erroRepasse = RepasseConfiguracao.ValidarContas(updatedCobranca.ContaRepasse1, updatedCobranca.ContaRepasse2);
             if (erroRepasse != null) return BadRequest(erroRepasse);
+            if (string.IsNullOrWhiteSpace(existingCobranca.IdCobrancaAsaas) && existingCobranca.EstadoCriacaoAsaas != 0)
+                return Conflict("Criação incerta: concilie antes de alterar a cobrança.");
             existingCobranca.TipoCobranca = _context.TiposCobranca.Find(updatedCobranca.TipoCobranca.Id) ?? throw new Exception("Tipo de cobrança não encontrado");
             existingCobranca.Contrato = _context.Contratos.Include(c => c.Contratante1).FirstOrDefault(c => c.Id == updatedCobranca.Contrato.Id) ?? throw new Exception("Contrato não encontrado");
             existingCobranca.Nome = updatedCobranca.Nome;
@@ -346,10 +464,11 @@ namespace ImobAPI.Controllers
                 return BadRequest("O Contratante1 deste contrato ainda não possui cadastro no Asaas (IdClienteAsaas vazio). Cadastre/atualize o cliente antes de atualizar a cobrança.");
             }
 
-            await SincronizarComAsaasAsync(existingCobranca);
-
             existingCobranca.DataAtualizacao = DateTime.Now;
-            _context.SaveChanges();
+            try { await _context.SaveChangesAsync(); }
+            catch (DbUpdateConcurrencyException) { return Conflict("A cobrança está sendo sincronizada; tente novamente."); }
+            try { await SincronizarComAsaasAsync(existingCobranca); }
+            catch (SincronizacaoConcorrenteException) { return Conflict(new { mensagem = "Estado alterado durante a sincronização; consulte a cobrança antes de retentar.", cobrancaId = id }); }
 
             if (!existingCobranca.SincronizadoAsaas)
             {
@@ -376,7 +495,8 @@ namespace ImobAPI.Controllers
                 return BadRequest("O Contratante1 deste contrato ainda não possui cadastro no Asaas (IdClienteAsaas vazio). Cadastre/atualize o cliente antes de retentar a sincronização.");
             }
 
-            await SincronizarComAsaasAsync(cobranca);
+            try { await SincronizarComAsaasAsync(cobranca); }
+            catch (SincronizacaoConcorrenteException) { return Conflict(new { mensagem = "Estado alterado durante a sincronização; consulte a cobrança antes de retentar.", cobrancaId = id }); }
             cobranca.DataAtualizacao = DateTime.Now;
             _context.SaveChanges();
 

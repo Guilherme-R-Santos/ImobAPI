@@ -28,11 +28,14 @@ namespace ImobAPI.Integrations.Email
             var assunto = Tipo == CobrancaEmailJobRunner.Mensal ? _options.AssuntoMensal : _options.AssuntoVencimento;
             var texto = Tipo == CobrancaEmailJobRunner.Mensal ? _options.TextoMensal : _options.TextoVencimento;
             if (_options.HoraEnvio < 0 || _options.HoraEnvio > 23 ||
+                _options.DiasMaximosRecuperacao < 0 || _options.DiasMaximosRecuperacao > 366 ||
+                _options.MaxPeriodosPorVerificacao < 1 || _options.MaxPeriodosPorVerificacao > 366 ||
+                _options.DiasAposVencimento < 0 || _options.DiasAposVencimento > 366 ||
                 !MailAddress.TryCreate(_options.ContaGoogle, out _) || string.IsNullOrWhiteSpace(_options.SenhaAplicativo) ||
                 string.IsNullOrWhiteSpace(assunto) || string.IsNullOrWhiteSpace(texto) ||
                 (Tipo == CobrancaEmailJobRunner.Mensal && !texto.Contains("{Link}", StringComparison.Ordinal)))
             {
-                _logger.LogError("Job de e-mail {Tipo} não iniciado: configure conta Google, senha de aplicativo, horário, assunto e texto válidos; o texto mensal deve incluir {Marcador}.", Tipo, "{Link}");
+                _logger.LogError("Job de e-mail {Tipo} não iniciado: confira conta, senha, horário, limites de recuperação, assunto e texto; o texto mensal deve incluir {Marcador}.", Tipo, "{Link}");
                 return;
             }
 
@@ -52,12 +55,9 @@ namespace ImobAPI.Integrations.Email
                 try
                 {
                     var agora = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, fuso);
-                    if (DeveExecutar(Tipo, agora, _options.HoraEnvio))
-                    {
-                        using var scope = _scopeFactory.CreateScope();
-                        var runner = scope.ServiceProvider.GetRequiredService<CobrancaEmailJobRunner>();
-                        await runner.ExecutarAsync(Tipo, agora.Date, stoppingToken);
-                    }
+                    using var scope = _scopeFactory.CreateScope();
+                    var recuperacao = scope.ServiceProvider.GetRequiredService<CobrancaEmailRecuperacao>();
+                    await recuperacao.ExecutarAsync(Tipo, agora, stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {

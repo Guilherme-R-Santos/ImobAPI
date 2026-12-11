@@ -57,11 +57,19 @@ namespace ImobAPI.Controllers
         [HttpPost("Criar")]
         public async Task<IActionResult> Create(Entities.Contrato contrato)
         {
+            if (!Guid.TryParse(Request.Headers["Idempotency-Key"].ToString(), out var chave))
+                return BadRequest("Informe Idempotency-Key com um UUID exclusivo para este contrato.");
+            var chaveCriacao = chave.ToString("N");
+            var anterior = await _context.Contratos.AsNoTracking().FirstOrDefaultAsync(c => c.ChaveCriacao == chaveCriacao);
+            if (anterior != null)
+                return Conflict(new { mensagem = "Chave já utilizada; consulte o contrato existente.", contratoId = anterior.Id });
             if ((contrato.RepasseAutomatico || contrato.ContaRepasse1 != null || contrato.ContaRepasse2 != null) && !ImobAPI.Integrations.Asaas.RepasseConfiguracao.Administrador(_context, User)) return Forbid();
             if (contrato.RepasseAutomatico && contrato.ContaRepasse1 == null && contrato.ContaRepasse2 == null) return BadRequest("Informe ao menos um destinatário para o repasse automático.");
             var erroRepasse = ImobAPI.Integrations.Asaas.RepasseConfiguracao.ValidarContas(contrato.ContaRepasse1, contrato.ContaRepasse2);
             if (erroRepasse != null) return BadRequest(erroRepasse);
             if (!TestemunhasValidas(contrato)) return BadRequest("Informe e-mails válidos e distintos para as testemunhas.");
+            contrato.Id = 0;
+            contrato.ChaveCriacao = chaveCriacao;
             contrato.IdDocumentoAutentique = null;
             contrato.EnvioAutentiqueEmAndamento = false;
             contrato.Cadastrador = _context.Usuarios.Find(contrato.Cadastrador.Id) ?? throw new Exception("Usuário cadastrador não encontrado");
@@ -84,9 +92,20 @@ namespace ImobAPI.Controllers
             contrato.DataCadastro = DateTime.Now;
             contrato.Ativo = true;
             _context.Contratos.Add(contrato);
-            _context.SaveChanges();
+            try { await _context.SaveChangesAsync(); }
+            catch (DbUpdateException)
+            {
+                _context.Entry(contrato).State = EntityState.Detached;
+                anterior = await _context.Contratos.AsNoTracking().FirstOrDefaultAsync(c => c.ChaveCriacao == chaveCriacao);
+                if (anterior == null) throw;
+                return Conflict(new { mensagem = "Chave já utilizada; consulte o contrato existente.", contratoId = anterior.Id });
+            }
             var cobrancaController = new CobrancaController(_context, _asaasService);
-            await cobrancaController.GerarCobrancasDoContratoAsync(contrato.Id);
+            try { await cobrancaController.GerarCobrancasDoContratoAsync(contrato.Id); }
+            catch (CobrancaController.SincronizacaoConcorrenteException)
+            {
+                return Conflict(new { mensagem = "Estado de cobrança alterado durante a sincronização; consulte o contrato e suas cobranças.", contratoId = contrato.Id });
+            }
             return Ok(contrato);
         }
         [HttpGet("ObterTodos")]
@@ -178,6 +197,9 @@ namespace ImobAPI.Controllers
         [HttpPut("Atualizar/{id}")]
         public async Task<IActionResult> Update(int id, Entities.Contrato contrato)
         {
+            var cobrancaController = new CobrancaController(_context, _asaasService);
+            await using var transacao = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            await cobrancaController.BloquearContratoAsync(id);
             var existingContrato = _context.Contratos.Find(id);
             if (existingContrato == null || existingContrato.Ativo == false)
             {
@@ -189,6 +211,8 @@ namespace ImobAPI.Controllers
             if (erroRepasse != null) return BadRequest(erroRepasse);
             if (!TestemunhasValidas(contrato)) return BadRequest("Informe e-mails válidos e distintos para as testemunhas.");
             if (existingContrato.EnvioAutentiqueEmAndamento) return Conflict("Há um envio à Autentique em andamento ou pendente de conciliação.");
+            if (await _context.Cobrancas.AnyAsync(c => c.Contrato.Id == id))
+                return Conflict(new { mensagem = "Contrato possui histórico de cobranças; atualização bloqueada.", contratoAtualizado = false });
             existingContrato.Testemunha1 = contrato.Testemunha1;
             existingContrato.Testemunha2 = contrato.Testemunha2;
             existingContrato.Testemunha3 = contrato.Testemunha3;
@@ -230,9 +254,15 @@ namespace ImobAPI.Controllers
             existingContrato.ContaRepasse1 = contrato.ContaRepasse1;
             existingContrato.ContaRepasse2 = contrato.ContaRepasse2;
             existingContrato.DataAtualizacao = DateTime.Now;
-            _context.SaveChanges();
-            var cobrancaController = new CobrancaController(_context, _asaasService);
-            await cobrancaController.GerarCobrancasDoContratoAsync(existingContrato.Id);
+            await _context.SaveChangesAsync();
+            var parcelas = await cobrancaController.PersistirParcelasAsync(id);
+            await transacao.CommitAsync();
+            await transacao.DisposeAsync();
+            try { await cobrancaController.SincronizarParcelasAsync(parcelas); }
+            catch (CobrancaController.SincronizacaoConcorrenteException)
+            {
+                return Conflict(new { mensagem = "Estado de cobrança alterado durante a sincronização; consulte as cobranças.", contratoAtualizado = true });
+            }
             return Ok(existingContrato);
         }
 

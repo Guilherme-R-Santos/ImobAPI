@@ -12,6 +12,55 @@ namespace ImobAPI.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.CreateTable(
+                name: "EnviosCobrancaEmail",
+                columns: table => new
+                {
+                    Id = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    CobrancaId = table.Column<int>(type: "int", nullable: false),
+                    Tipo = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: false),
+                    Referencia = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    Situacao = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: false),
+                    IniciadoEmUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    ConcluidoEmUtc = table.Column<DateTime>(type: "datetime2", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_EnviosCobrancaEmail", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "EventosWebhookAsaas",
+                columns: table => new
+                {
+                    Id = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    IdEventoAsaas = table.Column<string>(type: "nvarchar(256)", maxLength: 256, nullable: false, collation: "Latin1_General_100_BIN2"),
+                    Tipo = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: false),
+                    IdCobrancaAsaas = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: true),
+                    Payload = table.Column<string>(type: "nvarchar(max)", nullable: false),
+                    RecebidoEmUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    ProcessadoEmUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    ProximaTentativaEmUtc = table.Column<DateTime>(type: "datetime2", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_EventosWebhookAsaas", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "ProgressosEmailCobranca",
+                columns: table => new
+                {
+                    Tipo = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: false),
+                    UltimaReferencia = table.Column<DateTime>(type: "datetime2", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_ProgressosEmailCobranca", x => x.Tipo);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "TiposUsuario",
                 columns: table => new
                 {
@@ -279,6 +328,10 @@ namespace ImobAPI.Migrations
                     EstadoCivil = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     Profissao = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     Endereco = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    NumeroEndereco = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Complemento = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Bairro = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Cep = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     Agencia = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     Conta = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     ChavePix = table.Column<string>(type: "nvarchar(max)", nullable: true),
@@ -328,6 +381,11 @@ namespace ImobAPI.Migrations
                     Cidade = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     Estado = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     Pais = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Quartos = table.Column<int>(type: "int", nullable: false),
+                    Banheiros = table.Column<int>(type: "int", nullable: false),
+                    Vagas = table.Column<int>(type: "int", nullable: false),
+                    Andar = table.Column<int>(type: "int", nullable: false),
+                    Andares = table.Column<int>(type: "int", nullable: false),
                     Complemento = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     InscricaoIptu = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     NumeroCbmerj = table.Column<string>(type: "nvarchar(max)", nullable: true),
@@ -374,14 +432,150 @@ namespace ImobAPI.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "Cobrancas",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    IdCobrancaAsaas = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ReferenciaCobrancaAsaas = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: true, collation: "Latin1_General_100_BIN2"),
+                    EstadoCriacaoAsaas = table.Column<int>(type: "int", nullable: false),
+                    DadosCriacaoAsaas = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    CadastradorId = table.Column<int>(type: "int", nullable: true),
+                    ContratoId = table.Column<int>(type: "int", nullable: true),
+                    TipoCobrancaId = table.Column<int>(type: "int", nullable: true),
+                    Status = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    LinkBoleto = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    NossoNumero = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Pago = table.Column<bool>(type: "bit", nullable: false),
+                    DataPagamento = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    ComprovanteEnviado = table.Column<bool>(type: "bit", nullable: false),
+                    Valor = table.Column<double>(type: "float", nullable: false),
+                    valorLiquido = table.Column<double>(type: "float", nullable: false),
+                    Nome = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Vencimento = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    RepasseAutomatico = table.Column<bool>(type: "bit", nullable: false),
+                    ContaRepasse1_Modalidade = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_TipoValor = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_Valor = table.Column<decimal>(type: "decimal(18,4)", precision: 18, scale: 4, nullable: true),
+                    ContaRepasse1_ChavePix = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_TipoChavePix = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_CodigoBanco = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_NomeTitular = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_CpfCnpjTitular = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_DataNascimentoTitular = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    ContaRepasse1_Agencia = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_Conta = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_DigitoConta = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_TipoConta = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_Modalidade = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_TipoValor = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_Valor = table.Column<decimal>(type: "decimal(18,4)", precision: 18, scale: 4, nullable: true),
+                    ContaRepasse2_ChavePix = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_TipoChavePix = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_CodigoBanco = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_NomeTitular = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_CpfCnpjTitular = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_DataNascimentoTitular = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    ContaRepasse2_Agencia = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_Conta = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_DigitoConta = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_TipoConta = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    DataCadastro = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    DataAtualizacao = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    DataInativacao = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    Ativo = table.Column<bool>(type: "bit", nullable: false),
+                    SincronizadoAsaas = table.Column<bool>(type: "bit", nullable: false),
+                    ErroSincronizacaoAsaas = table.Column<string>(type: "nvarchar(max)", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Cobrancas", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_Cobrancas_TiposCobranca_TipoCobrancaId",
+                        column: x => x.TipoCobrancaId,
+                        principalTable: "TiposCobranca",
+                        principalColumn: "Id");
+                    table.ForeignKey(
+                        name: "FK_Cobrancas_Usuarios_CadastradorId",
+                        column: x => x.CadastradorId,
+                        principalTable: "Usuarios",
+                        principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
+                name: "Repasses",
+                columns: table => new
+                {
+                    Id = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    CobrancaId = table.Column<int>(type: "int", nullable: false),
+                    Destinatario = table.Column<int>(type: "int", nullable: false),
+                    Origem = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    Valor = table.Column<decimal>(type: "decimal(18,2)", precision: 18, scale: 2, nullable: false),
+                    DadosDestino = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ReferenciaExterna = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: true),
+                    IdTransferenciaAsaas = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: true),
+                    Status = table.Column<string>(type: "nvarchar(40)", maxLength: 40, nullable: true),
+                    Erro = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ComprovanteUrl = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    SolicitanteId = table.Column<int>(type: "int", nullable: true),
+                    CriadoEmUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    AtualizadoEmUtc = table.Column<DateTime>(type: "datetime2", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Repasses", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_Repasses_Cobrancas_CobrancaId",
+                        column: x => x.CobrancaId,
+                        principalTable: "Cobrancas",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "Contratos",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "int", nullable: false)
                         .Annotation("SqlServer:Identity", "1, 1"),
+                    ChaveCriacao = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: true, collation: "Latin1_General_100_BIN2"),
                     Nome = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    IdDocumentoAutentique = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: true, collation: "Latin1_General_100_BIN2"),
+                    EnvioAutentiqueEmAndamento = table.Column<bool>(type: "bit", nullable: false),
+                    Testemunha1 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Testemunha2 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Testemunha3 = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
                     Ativo = table.Column<bool>(type: "bit", nullable: false),
                     ValorContrato = table.Column<decimal>(type: "decimal(18,2)", nullable: false),
+                    RepasseAutomatico = table.Column<bool>(type: "bit", nullable: false),
+                    ContaRepasse1_Modalidade = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_TipoValor = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_Valor = table.Column<decimal>(type: "decimal(18,4)", precision: 18, scale: 4, nullable: true),
+                    ContaRepasse1_ChavePix = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_TipoChavePix = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_CodigoBanco = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_NomeTitular = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_CpfCnpjTitular = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_DataNascimentoTitular = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    ContaRepasse1_Agencia = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_Conta = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_DigitoConta = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse1_TipoConta = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_Modalidade = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_TipoValor = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_Valor = table.Column<decimal>(type: "decimal(18,4)", precision: 18, scale: 4, nullable: true),
+                    ContaRepasse2_ChavePix = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_TipoChavePix = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_CodigoBanco = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_NomeTitular = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_CpfCnpjTitular = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_DataNascimentoTitular = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    ContaRepasse2_Agencia = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_Conta = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_DigitoConta = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ContaRepasse2_TipoConta = table.Column<string>(type: "nvarchar(max)", nullable: true),
                     CadastradorId = table.Column<int>(type: "int", nullable: true),
                     TipoContratoId = table.Column<int>(type: "int", nullable: true),
                     ProprietarioId = table.Column<int>(type: "int", nullable: true),
@@ -470,50 +664,57 @@ namespace ImobAPI.Migrations
                 });
 
             migrationBuilder.CreateTable(
-                name: "Cobrancas",
+                name: "DocumentosAutentique",
+                columns: table => new
+                {
+                    IdDocumentoAutentique = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: false, collation: "Latin1_General_100_BIN2"),
+                    ContratoId = table.Column<int>(type: "int", nullable: false),
+                    Nome = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Sandbox = table.Column<bool>(type: "bit", nullable: false),
+                    Status = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: true),
+                    CriadoEmUtc = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true),
+                    ConcluidoEmUtc = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true),
+                    UltimaSincronizacaoEmUtc = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_DocumentosAutentique", x => x.IdDocumentoAutentique);
+                    table.UniqueConstraint("AK_DocumentosAutentique_ContratoId_IdDocumentoAutentique", x => new { x.ContratoId, x.IdDocumentoAutentique });
+                    table.ForeignKey(
+                        name: "FK_DocumentosAutentique_Contratos_ContratoId",
+                        column: x => x.ContratoId,
+                        principalTable: "Contratos",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "ReajustesAluguel",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "int", nullable: false)
                         .Annotation("SqlServer:Identity", "1, 1"),
-                    IdCobrancaAsaas = table.Column<int>(type: "int", nullable: false),
-                    CadastradorId = table.Column<int>(type: "int", nullable: true),
-                    ContratoId = table.Column<int>(type: "int", nullable: true),
-                    TipoCobrancaId = table.Column<int>(type: "int", nullable: true),
-                    Status = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    LinkBoleto = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    NossoNumero = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    Pago = table.Column<bool>(type: "bit", nullable: false),
-                    DataPagamento = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    ComprovanteEnviado = table.Column<bool>(type: "bit", nullable: false),
-                    Valor = table.Column<double>(type: "float", nullable: false),
-                    valorLiquido = table.Column<double>(type: "float", nullable: false),
-                    Nome = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    Vencimento = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    PartilhaAutomatica = table.Column<bool>(type: "bit", nullable: false),
-                    ContaPartilha = table.Column<int>(type: "int", nullable: false),
-                    DataCadastro = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    DataAtualizacao = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    DataInativacao = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    Ativo = table.Column<bool>(type: "bit", nullable: false)
+                    ContratoId = table.Column<int>(type: "int", nullable: false),
+                    DataBase = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    PercentualIpca = table.Column<decimal>(type: "decimal(9,4)", precision: 9, scale: 4, nullable: false),
+                    PercentualIgpm = table.Column<decimal>(type: "decimal(9,4)", precision: 9, scale: 4, nullable: false),
+                    IndiceAplicado = table.Column<string>(type: "nvarchar(10)", maxLength: 10, nullable: true),
+                    PercentualAplicado = table.Column<decimal>(type: "decimal(9,4)", precision: 9, scale: 4, nullable: false),
+                    ValorContratoAnterior = table.Column<decimal>(type: "decimal(18,2)", precision: 18, scale: 2, nullable: false),
+                    ValorContratoNovo = table.Column<decimal>(type: "decimal(18,2)", precision: 18, scale: 2, nullable: false),
+                    CobrancasReajustadas = table.Column<int>(type: "int", nullable: false),
+                    CobrancasComErroAsaas = table.Column<int>(type: "int", nullable: false),
+                    DataExecucao = table.Column<DateTime>(type: "datetime2", nullable: false)
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_Cobrancas", x => x.Id);
+                    table.PrimaryKey("PK_ReajustesAluguel", x => x.Id);
                     table.ForeignKey(
-                        name: "FK_Cobrancas_Contratos_ContratoId",
+                        name: "FK_ReajustesAluguel_Contratos_ContratoId",
                         column: x => x.ContratoId,
                         principalTable: "Contratos",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_Cobrancas_TiposCobranca_TipoCobrancaId",
-                        column: x => x.TipoCobrancaId,
-                        principalTable: "TiposCobranca",
-                        principalColumn: "Id");
-                    table.ForeignKey(
-                        name: "FK_Cobrancas_Usuarios_CadastradorId",
-                        column: x => x.CadastradorId,
-                        principalTable: "Usuarios",
-                        principalColumn: "Id");
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
@@ -552,6 +753,42 @@ namespace ImobAPI.Migrations
                         column: x => x.CadastradorId,
                         principalTable: "Usuarios",
                         principalColumn: "Id");
+                });
+
+            migrationBuilder.CreateTable(
+                name: "SignatariosAutentique",
+                columns: table => new
+                {
+                    Id = table.Column<int>(type: "int", nullable: false)
+                        .Annotation("SqlServer:Identity", "1, 1"),
+                    IdDocumentoAutentique = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: false, collation: "Latin1_General_100_BIN2"),
+                    PublicIdAutentique = table.Column<string>(type: "nvarchar(128)", maxLength: 128, nullable: false, collation: "Latin1_General_100_BIN2"),
+                    ClienteId = table.Column<int>(type: "int", nullable: true),
+                    Nome = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Email = table.Column<string>(type: "nvarchar(255)", maxLength: 255, nullable: true),
+                    Telefone = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: true),
+                    Acao = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: true),
+                    Status = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: true),
+                    CriadoEmUtc = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true),
+                    VisualizadoEmUtc = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true),
+                    AssinadoEmUtc = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true),
+                    RecusadoEmUtc = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_SignatariosAutentique", x => x.Id);
+                    table.ForeignKey(
+                        name: "FK_SignatariosAutentique_Clientes_ClienteId",
+                        column: x => x.ClienteId,
+                        principalTable: "Clientes",
+                        principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
+                    table.ForeignKey(
+                        name: "FK_SignatariosAutentique_DocumentosAutentique_IdDocumentoAutentique",
+                        column: x => x.IdDocumentoAutentique,
+                        principalTable: "DocumentosAutentique",
+                        principalColumn: "IdDocumentoAutentique",
+                        onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
@@ -618,6 +855,13 @@ namespace ImobAPI.Migrations
                 column: "ContratoId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_Cobrancas_ReferenciaCobrancaAsaas",
+                table: "Cobrancas",
+                column: "ReferenciaCobrancaAsaas",
+                unique: true,
+                filter: "[ReferenciaCobrancaAsaas] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Cobrancas_TipoCobrancaId",
                 table: "Cobrancas",
                 column: "TipoCobrancaId");
@@ -626,6 +870,13 @@ namespace ImobAPI.Migrations
                 name: "IX_Contratos_CadastradorId",
                 table: "Contratos",
                 column: "CadastradorId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Contratos_ChaveCriacao",
+                table: "Contratos",
+                column: "ChaveCriacao",
+                unique: true,
+                filter: "[ChaveCriacao] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Contratos_Contratante1Id",
@@ -658,6 +909,11 @@ namespace ImobAPI.Migrations
                 column: "FiadorId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_Contratos_Id_IdDocumentoAutentique",
+                table: "Contratos",
+                columns: new[] { "Id", "IdDocumentoAutentique" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Contratos_ImovelId",
                 table: "Contratos",
                 column: "ImovelId");
@@ -681,6 +937,18 @@ namespace ImobAPI.Migrations
                 name: "IX_Contratos_TipoContratoId",
                 table: "Contratos",
                 column: "TipoContratoId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_EnviosCobrancaEmail_CobrancaId_Tipo_Referencia",
+                table: "EnviosCobrancaEmail",
+                columns: new[] { "CobrancaId", "Tipo", "Referencia" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_EventosWebhookAsaas_IdEventoAsaas",
+                table: "EventosWebhookAsaas",
+                column: "IdEventoAsaas",
+                unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Finalidades_CadastradorId",
@@ -748,6 +1016,43 @@ namespace ImobAPI.Migrations
                 column: "CadastradorId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_ReajustesAluguel_ContratoId_DataBase",
+                table: "ReajustesAluguel",
+                columns: new[] { "ContratoId", "DataBase" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Repasses_CobrancaId_Destinatario",
+                table: "Repasses",
+                columns: new[] { "CobrancaId", "Destinatario" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Repasses_IdTransferenciaAsaas",
+                table: "Repasses",
+                column: "IdTransferenciaAsaas",
+                unique: true,
+                filter: "[IdTransferenciaAsaas] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Repasses_ReferenciaExterna",
+                table: "Repasses",
+                column: "ReferenciaExterna",
+                unique: true,
+                filter: "[ReferenciaExterna] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SignatariosAutentique_ClienteId",
+                table: "SignatariosAutentique",
+                column: "ClienteId");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_SignatariosAutentique_IdDocumentoAutentique_PublicIdAutentique",
+                table: "SignatariosAutentique",
+                columns: new[] { "IdDocumentoAutentique", "PublicIdAutentique" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_TiposCliente_CadastradorId",
                 table: "TiposCliente",
                 column: "CadastradorId");
@@ -791,19 +1096,90 @@ namespace ImobAPI.Migrations
                 name: "IX_Vistorias_ImovelId",
                 table: "Vistorias",
                 column: "ImovelId");
+
+            migrationBuilder.AddForeignKey(
+                name: "FK_Cobrancas_Contratos_ContratoId",
+                table: "Cobrancas",
+                column: "ContratoId",
+                principalTable: "Contratos",
+                principalColumn: "Id");
+
+            migrationBuilder.AddForeignKey(
+                name: "FK_Contratos_DocumentosAutentique_Id_IdDocumentoAutentique",
+                table: "Contratos",
+                columns: new[] { "Id", "IdDocumentoAutentique" },
+                principalTable: "DocumentosAutentique",
+                principalColumns: new[] { "ContratoId", "IdDocumentoAutentique" },
+                onDelete: ReferentialAction.Restrict);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropForeignKey(
+                name: "FK_Clientes_TiposCliente_TipoClienteId",
+                table: "Clientes");
+
+            migrationBuilder.DropForeignKey(
+                name: "FK_Clientes_Usuarios_CadastradorId",
+                table: "Clientes");
+
+            migrationBuilder.DropForeignKey(
+                name: "FK_Contratos_Usuarios_CadastradorId",
+                table: "Contratos");
+
+            migrationBuilder.DropForeignKey(
+                name: "FK_Finalidades_Usuarios_CadastradorId",
+                table: "Finalidades");
+
+            migrationBuilder.DropForeignKey(
+                name: "FK_Imoveis_Usuarios_CadastradorId",
+                table: "Imoveis");
+
+            migrationBuilder.DropForeignKey(
+                name: "FK_Intencoes_Usuarios_CadastradorId",
+                table: "Intencoes");
+
+            migrationBuilder.DropForeignKey(
+                name: "FK_ModalidadesContrato_Usuarios_CadastradorId",
+                table: "ModalidadesContrato");
+
+            migrationBuilder.DropForeignKey(
+                name: "FK_ObjetosContrato_Usuarios_CadastradorId",
+                table: "ObjetosContrato");
+
+            migrationBuilder.DropForeignKey(
+                name: "FK_TiposContrato_Usuarios_CadastradorId",
+                table: "TiposContrato");
+
+            migrationBuilder.DropForeignKey(
+                name: "FK_TiposImovel_Usuarios_CadastradorId",
+                table: "TiposImovel");
+
+            migrationBuilder.DropForeignKey(
+                name: "FK_DocumentosAutentique_Contratos_ContratoId",
+                table: "DocumentosAutentique");
+
             migrationBuilder.DropTable(
-                name: "Cobrancas");
+                name: "EnviosCobrancaEmail");
+
+            migrationBuilder.DropTable(
+                name: "EventosWebhookAsaas");
 
             migrationBuilder.DropTable(
                 name: "Fotos");
 
             migrationBuilder.DropTable(
-                name: "TiposCobranca");
+                name: "ProgressosEmailCobranca");
+
+            migrationBuilder.DropTable(
+                name: "ReajustesAluguel");
+
+            migrationBuilder.DropTable(
+                name: "Repasses");
+
+            migrationBuilder.DropTable(
+                name: "SignatariosAutentique");
 
             migrationBuilder.DropTable(
                 name: "TiposFoto");
@@ -812,7 +1188,25 @@ namespace ImobAPI.Migrations
                 name: "Vistorias");
 
             migrationBuilder.DropTable(
+                name: "Cobrancas");
+
+            migrationBuilder.DropTable(
+                name: "TiposCobranca");
+
+            migrationBuilder.DropTable(
+                name: "TiposCliente");
+
+            migrationBuilder.DropTable(
+                name: "Usuarios");
+
+            migrationBuilder.DropTable(
+                name: "TiposUsuario");
+
+            migrationBuilder.DropTable(
                 name: "Contratos");
+
+            migrationBuilder.DropTable(
+                name: "DocumentosAutentique");
 
             migrationBuilder.DropTable(
                 name: "Imoveis");
@@ -837,15 +1231,6 @@ namespace ImobAPI.Migrations
 
             migrationBuilder.DropTable(
                 name: "TiposImovel");
-
-            migrationBuilder.DropTable(
-                name: "TiposCliente");
-
-            migrationBuilder.DropTable(
-                name: "Usuarios");
-
-            migrationBuilder.DropTable(
-                name: "TiposUsuario");
         }
     }
 }
